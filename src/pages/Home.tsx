@@ -17,7 +17,8 @@ import {
 } from 'lucide-react'
 import Board from '../components/Board'
 import { useApp, type Page } from '../AppContext'
-import { getAccount, STATIC_DEMO, type LichessAccount } from '../lib/lichess'
+import { beginLichessLogin, getAccount, isAuthRequiredError, STATIC_DEMO, type LichessAccount } from '../lib/lichess'
+import { useLichessAuth } from '../hooks/useLichessAuth'
 import { loadLastPgn } from '../lib/storage'
 
 const HERO_FEN = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'
@@ -69,23 +70,31 @@ const FEATURES: { page: Page; icon: typeof Cpu; title: string; text: string; ton
 
 export default function Home() {
   const { navigate, stats, records, settings, openReview } = useApp()
+  const { hasAccess: lichessReady } = useLichessAuth()
   const [account, setAccount] = useState<LichessAccount | null>(null)
   const [accountError, setAccountError] = useState(false)
 
   useEffect(() => {
-    if (STATIC_DEMO) return
+    if (!lichessReady) {
+      setAccount(null)
+      setAccountError(false)
+      return
+    }
     let alive = true
     getAccount()
       .then((data) => {
-        if (alive) setAccount(data)
+        if (alive) {
+          setAccount(data)
+          setAccountError(false)
+        }
       })
-      .catch(() => {
-        if (alive) setAccountError(true)
+      .catch((error: unknown) => {
+        if (alive && !isAuthRequiredError(error)) setAccountError(true)
       })
     return () => {
       alive = false
     }
-  }, [])
+  }, [lichessReady])
 
   const decided = stats.wins + stats.losses + stats.draws
   const winRate = decided ? Math.round((stats.wins / decided) * 100) : 0
@@ -235,13 +244,16 @@ export default function Home() {
             )}
           </div>
           <div className="panel-body stack">
-            {STATIC_DEMO ? (
+            {!lichessReady ? (
               <>
                 <div className="muted small">
-                  This hosted demo runs entirely in your browser. Online play and your Lichess profile are available when
-                  you run Chess Lab locally with a Lichess token.
+                  Log in with your Lichess account to play real opponents online and see your ratings. The login happens
+                  on lichess.org and your token is kept only in this browser.
                 </div>
-                <button type="button" className="btn primary full" onClick={() => navigate('puzzles')}>
+                <button type="button" className="btn primary full" onClick={() => void beginLichessLogin('home')}>
+                  <User size={16} /> Log in with Lichess
+                </button>
+                <button type="button" className="btn full" onClick={() => navigate('puzzles')}>
                   <Puzzle size={16} /> Try today’s puzzles
                 </button>
               </>
@@ -272,7 +284,9 @@ export default function Home() {
             ) : accountError ? (
               <>
                 <div className="muted small">
-                  Lichess isn’t reachable right now. Make sure the dev server is running with the Lichess token configured.
+                  {STATIC_DEMO
+                    ? 'Lichess isn’t reachable right now. Check your internet connection and try again.'
+                    : 'Lichess isn’t reachable right now. Make sure the dev server is running with the Lichess token configured.'}
                 </div>
                 <button type="button" className="btn full" onClick={() => navigate('online')}>
                   <User size={16} /> Go to online play

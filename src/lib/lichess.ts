@@ -1,16 +1,231 @@
 /**
- * Static demo mode is used for the GitHub Pages build. There is no server-side
- * proxy there, so public puzzle endpoints are called directly on lichess.org
- * while token-based features (online play, account, opening explorer) are
- * disabled and explained in the UI. The token is never shipped to the browser.
+ * Two ways of talking to Lichess:
+ *
+ * - Local dev (`STATIC_DEMO === false`): requests go through the Node proxy in
+ *   vite.config.ts, which injects the server-side LICHESS_TOKEN from .env.local.
+ * - GitHub Pages (`STATIC_DEMO === true`): there is no server, so the browser
+ *   calls lichess.org directly. Public data (puzzles, opening explorer) needs no
+ *   auth. Online play and the account use "Login with Lichess" (OAuth2 PKCE,
+ *   unregistered public client): the user's own token is kept in localStorage
+ *   on their device and never touches the repository or the build.
  */
 export const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true'
 
 const API = STATIC_DEMO ? 'https://lichess.org' : '/lichess'
-const EXPLORER = '/explorer'
+const EXPLORER = STATIC_DEMO ? 'https://explorer.lichess.ovh' : '/explorer'
 
-const STATIC_DISABLED_MESSAGE =
-  'This feature needs the local server with a Lichess token. Run the project locally to play online and use your Lichess account.'
+/* --------------------------- OAuth (static build) --------------------------- */
+
+const OAUTH_CLIENT_ID = 'chess-lab.sujyothkodishala8-cloud.github.io'
+const OAUTH_SCOPES = 'board:play challenge:read challenge:write'
+const TOKEN_KEY = 'chesslab.lichess.oauth.v1'
+const PKCE_KEY = 'chesslab.lichess.pkce.v1'
+const RETURN_KEY = 'chesslab.lichess.return.v1'
+const AUTH_EVENT = 'chesslab-auth'
+
+export const AUTH_REQUIRED_MESSAGE =
+  'Log in with Lichess to play online, see your account and receive challenges. It takes one click and your token stays in this browser.'
+
+function authRequiredError(): Error {
+  const error = new Error(AUTH_REQUIRED_MESSAGE)
+  error.name = 'LichessAuthError'
+  return error
+}
+
+export function isAuthRequiredError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'LichessAuthError'
+}
+
+function readToken(): string {
+  if (!STATIC_DEMO) return ''
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeToken(token: string) {
+  try {
+    localStorage.setItem(TOKEN_KEY, token)
+  } catch {
+    // storage unavailable (private mode); the login will simply not persist
+  }
+}
+
+function clearToken() {
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+function notifyAuthChanged() {
+  window.dispatchEvent(new Event(AUTH_EVENT))
+}
+
+/** True when Lichess requests can be authenticated (always true in local dev). */
+export function hasLichessAccess(): boolean {
+  return STATIC_DEMO ? Boolean(readToken()) : true
+}
+
+/** Subscribe to login/logout changes (including other tabs). Returns an unsubscribe function. */
+export function subscribeLichessAuth(listener: () => void): () => void {
+  window.addEventListener(AUTH_EVENT, listener)
+  window.addEventListener('storage', listener)
+  return () => {
+    window.removeEventListener(AUTH_EVENT, listener)
+    window.removeEventListener('storage', listener)
+  }
+}
+
+export function lichessRedirectUri(): string {
+  return `${window.location.origin}${window.location.pathname}`
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function randomString(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength)
+  crypto.getRandomValues(bytes)
+  return base64Url(bytes)
+}
+
+/** Sends the user to lichess.org to authorise this site (Authorization Code + PKCE). */
+export async function beginLichessLogin(returnPage = 'online'): Promise<void> {
+  const verifier = randomString(48)
+  const state = randomString(24)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  const challenge = base64Url(new Uint8Array(digest))
+  try {
+    sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state }))
+    localStorage.setItem(RETURN_KEY, returnPage)
+  } catch {
+    // ignore storage failures; the login will report an error when returning
+  }
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: OAUTH_CLIENT_ID,
+    redirect_uri: lichessRedirectUri(),
+    scope: OAUTH_SCOPES,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state,
+  })
+  window.location.assign(`https://lichess.org/oauth?${params.toString()}`)
+}
+
+let lastLoginError = ''
+
+/** Error from the most recent OAuth callback, if it failed. */
+export function getLastLichessLoginError(): string {
+  return lastLoginError
+}
+
+/**
+ * Handles the redirect back from lichess.org (`?code=...&state=...`), exchanges the
+ * code for an access token, stores it in this browser and returns to the page the
+ * user came from. Safe to call on every app start: it does nothing without callback params.
+ */
+export async function completeLichessLogin(): Promise<'none' | 'success' | 'error'> {
+  if (!STATIC_DEMO) return 'none'
+  const url = new URL(window.location.href)
+  const code = url.searchParams.get('code')
+  const error = url.searchParams.get('error')
+  if (!code && !error) return 'none'
+
+  let message = ''
+  let outcome: 'success' | 'error' = 'error'
+  if (error) {
+    message = url.searchParams.get('error_description') || 'Lichess login was cancelled.'
+  } else if (!code) {
+    message = 'Lichess did not return an authorization code.'
+  } else {
+    try {
+      const savedRaw = sessionStorage.getItem(PKCE_KEY)
+      const saved = savedRaw ? (JSON.parse(savedRaw) as { verifier?: string; state?: string }) : null
+      if (!saved?.verifier) {
+        message = 'The login session expired. Please press “Log in with Lichess” again.'
+      } else if (saved.state !== url.searchParams.get('state')) {
+        message = 'The login response did not match this browser session. Please try again.'
+      } else {
+        const response = await fetch(`${API}/api/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: lichessRedirectUri(),
+            client_id: OAUTH_CLIENT_ID,
+            code_verifier: saved.verifier,
+          }).toString(),
+        })
+        if (!response.ok) {
+          message = `Lichess login failed (${response.status} ${await readError(response)})`
+        } else {
+          const data = (await response.json()) as { access_token?: string }
+          if (data.access_token) {
+            writeToken(data.access_token)
+            outcome = 'success'
+          } else {
+            message = 'Lichess did not return an access token.'
+          }
+        }
+      }
+    } catch {
+      message = 'Could not reach Lichess to finish logging in. Check your connection and try again.'
+    }
+  }
+
+  lastLoginError = message
+  try {
+    sessionStorage.removeItem(PKCE_KEY)
+  } catch {
+    // ignore
+  }
+
+  let returnPage = 'online'
+  try {
+    returnPage = localStorage.getItem(RETURN_KEY) || 'online'
+    localStorage.removeItem(RETURN_KEY)
+  } catch {
+    // ignore
+  }
+
+  // Strip the OAuth parameters so a refresh doesn't replay the (one-time) code.
+  url.search = ''
+  window.history.replaceState(null, '', `${url.pathname}${url.hash}`)
+  notifyAuthChanged()
+
+  const targetHash = `#/${returnPage}`
+  if (window.location.hash !== targetHash) {
+    window.location.hash = targetHash
+  } else {
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  }
+  return outcome
+}
+
+/** Revokes the browser's Lichess token and forgets it. */
+export async function logoutLichess(): Promise<void> {
+  if (!STATIC_DEMO) return
+  const token = readToken()
+  clearToken()
+  lastLoginError = ''
+  notifyAuthChanged()
+  if (token) {
+    try {
+      await fetch(`${API}/api/token`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+    } catch {
+      // the token is already gone from this browser; remote revocation can fail silently
+    }
+  }
+}
 
 async function readError(response: Response): Promise<string> {
   try {
@@ -27,17 +242,27 @@ async function readError(response: Response): Promise<string> {
 }
 
 export async function lichessJson<T>(path: string, init?: RequestInit): Promise<T> {
-  if (STATIC_DEMO && !path.startsWith('/api/puzzle/')) {
-    throw new Error(STATIC_DISABLED_MESSAGE)
+  const isPublic = path.startsWith('/api/puzzle/')
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (STATIC_DEMO && !isPublic) {
+    const token = readToken()
+    if (!token) throw authRequiredError()
+    headers.Authorization = `Bearer ${token}`
   }
   const response = await fetch(`${API}${path}`, {
     ...init,
     headers: {
-      Accept: 'application/json',
-      ...(init?.headers ?? {}),
+      ...headers,
+      ...((init?.headers as Record<string, string> | undefined) ?? {}),
     },
   })
   if (!response.ok) {
+    if (STATIC_DEMO && !isPublic && response.status === 401) {
+      // token expired or was revoked on lichess.org
+      clearToken()
+      notifyAuthChanged()
+      throw authRequiredError()
+    }
     const detail = await readError(response)
     throw new Error(`${response.status} ${detail}`)
   }
@@ -62,13 +287,23 @@ export async function streamNdjson<T>(
   signal: AbortSignal,
   onOpen?: () => void,
 ): Promise<void> {
-  if (STATIC_DEMO) throw new Error(STATIC_DISABLED_MESSAGE)
+  const headers: Record<string, string> = { Accept: 'application/x-ndjson' }
+  if (STATIC_DEMO) {
+    const token = readToken()
+    if (!token) throw authRequiredError()
+    headers.Authorization = `Bearer ${token}`
+  }
   const response = await fetch(`${API}${path}`, {
-    headers: { Accept: 'application/x-ndjson' },
+    headers,
     signal,
     cache: 'no-store',
   })
   if (!response.ok) {
+    if (STATIC_DEMO && response.status === 401) {
+      clearToken()
+      notifyAuthChanged()
+      throw authRequiredError()
+    }
     throw new Error(`${response.status} ${await readError(response)}`)
   }
   if (!response.body) throw new Error('Streaming is not supported in this browser')
@@ -232,7 +467,13 @@ export function getNextPuzzle(angle?: string) {
 }
 
 export async function getExplorer(fen: string): Promise<ExplorerData> {
-  if (STATIC_DEMO) throw new Error(STATIC_DISABLED_MESSAGE)
+  /*
+   * explorer.lichess.ovh allows cross-origin requests, so the explorer works on Pages too.
+   * - The "lichess" database now requires a Lichess token; local dev sends the server token
+   *   through the proxy, and the static build sends the user's own login token when present.
+   * - Without a token (not logged in on Pages) we fall back to the public "masters" database.
+   */
+  const headers: Record<string, string> = { Accept: 'application/json' }
   const params = new URLSearchParams({
     variant: 'standard',
     fen,
@@ -240,7 +481,23 @@ export async function getExplorer(fen: string): Promise<ExplorerData> {
     modes: 'rated',
     limit: '10',
   })
-  const response = await fetch(`${EXPLORER}/lichess?${params.toString()}`, { headers: { Accept: 'application/json' } })
+  const mastersUrl = `${EXPLORER}/masters?${new URLSearchParams({ fen, moves: '10', topGames: '0' }).toString()}`
+  let url = `${EXPLORER}/lichess?${params.toString()}`
+
+  if (STATIC_DEMO) {
+    const token = readToken()
+    if (token) {
+      headers.Authorization = `Bearer ${token}`
+    } else {
+      url = mastersUrl
+    }
+  }
+
+  let response = await fetch(url, { headers })
+  if (STATIC_DEMO && !response.ok && url.includes('/lichess?') && (response.status === 401 || response.status === 403)) {
+    // token was revoked or lacks access: fall back to the public masters database
+    response = await fetch(mastersUrl, { headers: { Accept: 'application/json' } })
+  }
   if (!response.ok) throw new Error(`${response.status} ${await readError(response)}`)
   return (await response.json()) as ExplorerData
 }

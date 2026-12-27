@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react'
 import { Check, Database, ExternalLink, Palette, RotateCcw, Settings as SettingsIcon, User, Volume2 } from 'lucide-react'
 import Board from '../components/Board'
 import { useApp } from '../AppContext'
-import { getAccount, STATIC_DEMO, type LichessAccount } from '../lib/lichess'
+import {
+  beginLichessLogin,
+  getAccount,
+  isAuthRequiredError,
+  logoutLichess,
+  STATIC_DEMO,
+  type LichessAccount,
+} from '../lib/lichess'
+import { useLichessAuth } from '../hooks/useLichessAuth'
 import { BOARD_THEMES, type Settings as SettingsType } from '../lib/storage'
 
 const PREVIEW_FEN = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 7'
@@ -32,23 +40,31 @@ function ToggleRow({
 
 export default function Settings() {
   const { settings, updateSettings, resetLocalData } = useApp()
+  const { hasAccess: lichessReady } = useLichessAuth()
   const [account, setAccount] = useState<LichessAccount | null>(null)
   const [accountError, setAccountError] = useState(false)
 
   useEffect(() => {
-    if (STATIC_DEMO) return
+    if (!lichessReady) {
+      setAccount(null)
+      setAccountError(false)
+      return
+    }
     let alive = true
     getAccount()
       .then((data) => {
-        if (alive) setAccount(data)
+        if (alive) {
+          setAccount(data)
+          setAccountError(false)
+        }
       })
-      .catch(() => {
-        if (alive) setAccountError(true)
+      .catch((error: unknown) => {
+        if (alive && !isAuthRequiredError(error)) setAccountError(true)
       })
     return () => {
       alive = false
     }
-  }, [])
+  }, [lichessReady])
 
   const patch = (value: Partial<SettingsType>) => updateSettings(value)
 
@@ -194,9 +210,11 @@ export default function Settings() {
             <div className="panel-body stack">
               <div className="connection-box">
                 <strong>Lichess</strong>
-                {STATIC_DEMO ? (
+                {!lichessReady ? (
                   <span className="muted">
-                    Disabled in the static GitHub Pages demo. Run locally with a Lichess token to connect your account.
+                    {STATIC_DEMO
+                      ? 'Not logged in. Log in with your Lichess account to play online on this site.'
+                      : 'Connecting to Lichess…'}
                   </span>
                 ) : account ? (
                   <span>
@@ -206,12 +224,31 @@ export default function Settings() {
                     </a>
                   </span>
                 ) : accountError ? (
-                  <span className="muted">Not reachable — check the server-side token.</span>
+                  <span className="muted">
+                    {STATIC_DEMO
+                      ? 'Not reachable — check your internet connection.'
+                      : 'Not reachable — check the server-side token.'}
+                  </span>
                 ) : (
                   <span className="muted">Checking connection…</span>
                 )}
+                {STATIC_DEMO && (
+                  <div>
+                    {lichessReady ? (
+                      <button type="button" className="btn small" onClick={() => void logoutLichess()}>
+                        Log out of Lichess
+                      </button>
+                    ) : (
+                      <button type="button" className="btn small primary" onClick={() => void beginLichessLogin('settings')}>
+                        Log in with Lichess
+                      </button>
+                    )}
+                  </div>
+                )}
                 <small className="muted">
-                  Your Lichess token is kept in <code>.env.local</code> on the server and is never sent to the browser.
+                  {STATIC_DEMO
+                    ? 'On this hosted site you log in with your own Lichess account. Your token is stored only in this browser and can be revoked with “Log out of Lichess”.'
+                    : 'Your Lichess token is kept in .env.local on the server and is never sent to the browser.'}
                 </small>
               </div>
               <button type="button" className="btn danger" onClick={handleReset}>

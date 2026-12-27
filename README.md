@@ -6,10 +6,11 @@ A full-featured chess website built with React, TypeScript and Vite. Play Stockf
 
 **https://sujyothkodishala8-cloud.github.io/chess/**
 
-The GitHub Pages build is a static demo:
+Everything works on the hosted site - no server or build secrets required:
 
-- Works on GitHub Pages: Play vs Computer (Stockfish), Pass & Play, Daily Puzzles (public Lichess API), engine analysis, Game Review and Settings.
-- Needs the local server: Online play, Lichess account sync and the opening explorer. These features use a server-side proxy to keep your Lichess token out of the browser, so run the app locally to use them.
+- **Always available:** Play vs Computer (Stockfish), Pass & Play, Daily Puzzles (public Lichess API), engine analysis, Game Review, Settings and the opening explorer (public masters database).
+- **Online play on GitHub Pages:** press **Log in with Lichess** (Online page, Home or Settings). The site uses Lichess OAuth2 with PKCE as an unregistered public client, so you authorise it on lichess.org and your access token is stored only in your own browser (`localStorage`). With that login you can play real opponents, see your Lichess profile and ratings, receive challenges, and use the full Lichess opening database. **Log out of Lichess** revokes and removes the token. Nothing secret is ever committed or included in the build.
+- **Local development:** run the dev server with a `LICHESS_TOKEN` in `.env.local`; the Node proxy injects it server-side so you do not need to log in while developing.
 
 Every push to `main` is built and deployed by the workflow in `.github/workflows/deploy.yml`.
 
@@ -19,9 +20,9 @@ Every push to `main` is built and deployed by the workflow in `.github/workflows
 
 - **Play vs Computer** - Stockfish 19 running in a Web Worker, 7 strength levels, time controls with increment, hints, undo, draw/resign, evaluation bar, captured pieces and PGN export.
 - **Pass & Play** - two players share one board with clocks and the same game tools.
-- **Play Online** - Lichess Board API integration with quick-pair seeks, friend challenges, incoming challenge accept/decline, live game stream, clocks, resign/draw/abort and game review. Needs the local server with a Lichess token.
+- **Play Online** - Lichess Board API integration with quick-pair seeks, friend challenges, incoming challenge accept/decline, live game stream, clocks, resign/draw/abort and game review. On GitHub Pages it uses "Log in with Lichess" (OAuth2 PKCE, token kept in your browser).
 - **Daily Puzzles** - Lichess daily and random puzzles with automatic opponent replies, wrong-move retry, hints, solution reveal and streak stats.
-- **Analysis Board** - MultiPV engine lines (top 3), clickable principal variations, evaluation bar, opening explorer (Lichess database, needs the local server with a Lichess token), PGN/FEN import and keyboard navigation.
+- **Analysis Board** - MultiPV engine lines (top 3), clickable principal variations, evaluation bar, opening explorer (Lichess database when logged in / locally, public masters database otherwise), PGN/FEN import and keyboard navigation.
 - **Game Review** - grades every move from Best to Blunder, computes accuracy for both players using win-probability and centipawn loss, and shows the best move for each position.
 - **Customisation** - 5 board themes, coordinates, legal move hints, engine arrows, animations, sounds, confirm-before-resign and a local profile name.
 

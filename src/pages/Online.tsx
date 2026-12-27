@@ -21,10 +21,14 @@ import { useApp } from '../AppContext'
 import {
   abortGame,
   acceptChallenge,
+  beginLichessLogin,
   cancelSeek,
   createChallenge,
   declineChallenge,
   getAccount,
+  getLastLichessLoginError,
+  isAuthRequiredError,
+  logoutLichess,
   offerDraw,
   resignGame,
   seekGame,
@@ -41,6 +45,7 @@ import {
 } from '../lib/lichess'
 import { gameFromUciMoves, otherColor } from '../lib/chessUtils'
 import { playMoveSound, playSound } from '../lib/sounds'
+import { useLichessAuth } from '../hooks/useLichessAuth'
 
 type SpeedId = '1+0' | '3+0' | '3+2' | '5+3' | '10+0' | '10+5' | '15+10'
 const SPEEDS: { id: SpeedId; label: string; minutes: number; increment: number; group: string }[] = [
@@ -91,15 +96,14 @@ function statusResult(state: LichessGameState | null, myColor: 'white' | 'black'
 
 export default function Online() {
   const { settings, openReview, recordGame } = useApp()
+  const { hasAccess: lichessReady, version: authVersion } = useLichessAuth()
   const [account, setAccount] = useState<LichessAccount | null>(null)
-  const [accountLoading, setAccountLoading] = useState(!STATIC_DEMO)
+  const [accountLoading, setAccountLoading] = useState(true)
   const [accountError, setAccountError] = useState('')
-  const [eventsStatus, setEventsStatus] = useState<'connecting' | 'open' | 'error'>(STATIC_DEMO ? 'error' : 'connecting')
-  const [eventsError, setEventsError] = useState(
-    STATIC_DEMO
-      ? 'Online play is disabled in this static GitHub Pages demo. Clone the repository and run it locally with a Lichess token to play real opponents.'
-      : '',
-  )
+  const [eventsStatus, setEventsStatus] = useState<'idle' | 'connecting' | 'open' | 'error'>('connecting')
+  const [eventsError, setEventsError] = useState('')
+  // Re-read on every auth change (authVersion) so a failed OAuth login is shown.
+  const loginError = authVersion >= 0 ? getLastLichessLoginError() : ''
   const [challenges, setChallenges] = useState<LichessChallenge[]>([])
   const [activeGame, setActiveGame] = useState<ActiveGame | null>(null)
   const [gameState, setGameState] = useState<LichessGameState | null>(null)
@@ -144,18 +148,28 @@ export default function Online() {
 
   /* ------------------------------ account ------------------------------ */
   useEffect(() => {
-    if (STATIC_DEMO) return
+    if (!lichessReady) {
+      setAccount(null)
+      setAccountLoading(false)
+      setAccountError('')
+      return
+    }
     let alive = true
     setAccountLoading(true)
+    setAccountError('')
     getAccount()
       .then((data) => {
         if (!alive) return
         setAccount(data)
         setAccountError('')
       })
-      .catch(() => {
-        if (!alive) return
-        setAccountError('Could not connect to Lichess. Make sure the app is running through the dev server with a valid token.')
+      .catch((error: unknown) => {
+        if (!alive || isAuthRequiredError(error)) return
+        setAccountError(
+          STATIC_DEMO
+            ? 'Could not load your Lichess profile. Check your internet connection and try again.'
+            : 'Could not connect to Lichess. Make sure the app is running through the dev server with a valid token.',
+        )
       })
       .finally(() => {
         if (alive) setAccountLoading(false)
@@ -163,11 +177,19 @@ export default function Online() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [lichessReady])
 
   /* ------------------------------ event stream ------------------------------ */
   useEffect(() => {
-    if (STATIC_DEMO) return
+    if (!lichessReady) {
+      setEventsStatus('idle')
+      setEventsError('')
+      setChallenges([])
+      setActiveGame(null)
+      setGameState(null)
+      setSeekStatus('idle')
+      return
+    }
     const controller = new AbortController()
     let alive = true
     setEventsStatus('connecting')
@@ -241,16 +263,20 @@ export default function Online() {
       })
       .catch((error: unknown) => {
         if (!alive) return
-        if ((error as Error)?.name === 'AbortError') return
+        if ((error as Error)?.name === 'AbortError' || isAuthRequiredError(error)) return
         setEventsStatus('error')
-        setEventsError('Could not open the Lichess event stream. Check your token connection.')
+        setEventsError(
+          STATIC_DEMO
+            ? 'Could not open the Lichess event stream. Check your internet connection, then try logging in again.'
+            : 'Could not open the Lichess event stream. Check your token connection.',
+        )
       })
 
     return () => {
       alive = false
       controller.abort()
     }
-  }, [])
+  }, [lichessReady])
 
   /* ------------------------------ active game stream ------------------------------ */
   const activeGameId = activeGame?.id ?? null
@@ -303,7 +329,11 @@ export default function Online() {
       .catch((error: unknown) => {
         if (!alive) return
         if ((error as Error)?.name === 'AbortError') return
-        setGameError('Lost connection to the game stream. Try refreshing the page.')
+        if (isAuthRequiredError(error)) {
+          setGameError('Your Lichess login expired. Log in again to reconnect to the game.')
+        } else {
+          setGameError('Lost connection to the game stream. Try refreshing the page.')
+        }
         setGameConnecting(false)
       })
 
@@ -571,11 +601,13 @@ export default function Online() {
           <h1>Play Online</h1>
           <p>Play real opponents on Lichess — get matched with a seek or challenge a friend.</p>
         </div>
-        <div className={`connection-pill ${!STATIC_DEMO && eventsStatus === 'open' ? 'good' : STATIC_DEMO || eventsStatus === 'error' ? 'bad' : ''}`}>
-          {!STATIC_DEMO && eventsStatus === 'open' ? <Wifi size={15} /> : <WifiOff size={15} />}
+        <div className={`connection-pill ${eventsStatus === 'open' ? 'good' : !lichessReady || eventsStatus === 'error' ? 'bad' : ''}`}>
+          {eventsStatus === 'open' ? <Wifi size={15} /> : <WifiOff size={15} />}
           <span>
-            {STATIC_DEMO
-              ? 'Online play needs the local server'
+            {!lichessReady
+              ? STATIC_DEMO
+                ? 'Not logged in'
+                : 'Lichess offline'
               : eventsStatus === 'open'
                 ? 'Lichess connected'
                 : eventsStatus === 'connecting'
@@ -585,6 +617,7 @@ export default function Online() {
         </div>
       </div>
 
+      {loginError && <div className="form-error">{loginError}</div>}
       {eventsStatus === 'error' && eventsError && <div className="form-error">{eventsError}</div>}
 
       <div className="online-layout">
@@ -682,16 +715,23 @@ export default function Online() {
                 ))}
                 <div className="placeholder-icon"><Globe size={44} /></div>
               </div>
-              <h2>Ready for an online game?</h2>
+              <h2>{!lichessReady && STATIC_DEMO ? 'Log in to play online' : 'Ready for an online game?'}</h2>
               <p>
-                {STATIC_DEMO
-                  ? 'Online play is turned off in this hosted demo. Run Chess Lab locally with a Lichess token to play real opponents — Stockfish, puzzles, analysis and game review all work right here.'
+                {!lichessReady
+                  ? STATIC_DEMO
+                    ? 'Log in with your Lichess account to play real opponents right here. Your token is stored only in this browser.'
+                    : 'Connecting to Lichess…'
                   : waitingForAccount
                     ? 'Connecting to your Lichess account…'
                     : seekStatus === 'seeking'
                       ? 'Searching for an opponent… your game will open automatically when someone accepts.'
                       : 'Choose a time control, then find an opponent or challenge a friend. Your Lichess games appear on this board.'}
               </p>
+              {!lichessReady && STATIC_DEMO && (
+                <button type="button" className="btn primary" onClick={() => void beginLichessLogin('online')}>
+                  <User size={16} /> Log in with Lichess
+                </button>
+              )}
               {seekStatus === 'seeking' && (
                 <button type="button" className="btn" onClick={() => void handleCancelSeek()} disabled={busyAction === 'cancel-seek'}>
                   <X size={16} /> Cancel search
@@ -730,15 +770,20 @@ export default function Online() {
               </div>
             </div>
             <div className="panel-body stack">
-              {STATIC_DEMO && (
-                <div className="muted small">
-                  Online play and Lichess account sync are disabled in this static GitHub Pages demo. Run the project
-                  locally with your Lichess token to enable them.
-                </div>
+              {!lichessReady && (
+                <>
+                  <div className="muted small">
+                    Log in with your Lichess account to play real opponents here, see your ratings and receive
+                    challenges. The login happens on lichess.org and your token is kept only in this browser.
+                  </div>
+                  <button type="button" className="btn primary full" onClick={() => void beginLichessLogin('online')}>
+                    <User size={16} /> Log in with Lichess
+                  </button>
+                </>
               )}
-              {!STATIC_DEMO && accountLoading && !account && <div className="muted small">Loading your Lichess profile…</div>}
-              {!STATIC_DEMO && accountError && !account && <div className="form-error">{accountError}</div>}
-              {!STATIC_DEMO && account && (
+              {lichessReady && accountLoading && !account && <div className="muted small">Loading your Lichess profile…</div>}
+              {lichessReady && accountError && !account && <div className="form-error">{accountError}</div>}
+              {lichessReady && account && (
                 <>
                   <div className="lichess-user">
                     <div className="player-avatar">
@@ -760,6 +805,16 @@ export default function Online() {
                       Profile <ExternalLink size={13} />
                     </a>
                   </div>
+                  {STATIC_DEMO && (
+                    <button
+                      type="button"
+                      className="btn small full"
+                      onClick={() => void logoutLichess()}
+                      title="Revoke this browser's Lichess token and disconnect"
+                    >
+                      Log out of Lichess
+                    </button>
+                  )}
                   <div className="perf-grid">
                     {perfKeys.map((key) => {
                       const perf = account.perfs?.[key]
@@ -912,8 +967,10 @@ export default function Online() {
                 )}
 
                 {seekError && <div className="form-error">{seekError}</div>}
-                {STATIC_DEMO ? (
-                  <small className="muted">Matchmaking is disabled in the static GitHub Pages demo.</small>
+                {!lichessReady ? (
+                  <small className="muted">
+                    {STATIC_DEMO ? 'Log in with Lichess above to seek or challenge.' : 'Connecting to Lichess…'}
+                  </small>
                 ) : (
                   eventsStatus !== 'open' &&
                   !seekError && (
