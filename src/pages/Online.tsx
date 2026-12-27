@@ -47,15 +47,19 @@ import { gameFromUciMoves, otherColor } from '../lib/chessUtils'
 import { playMoveSound, playSound } from '../lib/sounds'
 import { useLichessAuth } from '../hooks/useLichessAuth'
 
-type SpeedId = '1+0' | '3+0' | '3+2' | '5+3' | '10+0' | '10+5' | '15+10'
+/*
+ * The Lichess Board API (which powers online play here) only accepts rapid and slower
+ * time controls for quick-pair seeks: 10+0 is the fastest allowed (bullet/blitz seeks are
+ * rejected by Lichess with "400 Invalid time control").
+ */
+type SpeedId = '10+0' | '10+5' | '15+10' | '30+0' | '30+20' | '60+0'
 const SPEEDS: { id: SpeedId; label: string; minutes: number; increment: number; group: string }[] = [
-  { id: '1+0', label: '1 min', minutes: 1, increment: 0, group: 'Bullet' },
-  { id: '3+0', label: '3 min', minutes: 3, increment: 0, group: 'Blitz' },
-  { id: '3+2', label: '3 | 2', minutes: 3, increment: 2, group: 'Blitz' },
-  { id: '5+3', label: '5 | 3', minutes: 5, increment: 3, group: 'Blitz' },
   { id: '10+0', label: '10 min', minutes: 10, increment: 0, group: 'Rapid' },
   { id: '10+5', label: '10 | 5', minutes: 10, increment: 5, group: 'Rapid' },
   { id: '15+10', label: '15 | 10', minutes: 15, increment: 10, group: 'Rapid' },
+  { id: '30+0', label: '30 min', minutes: 30, increment: 0, group: 'Classical' },
+  { id: '30+20', label: '30 | 20', minutes: 30, increment: 20, group: 'Classical' },
+  { id: '60+0', label: '60 min', minutes: 60, increment: 0, group: 'Classical' },
 ]
 
 type ActiveGame = {
@@ -117,7 +121,7 @@ export default function Online() {
   const [movePending, setMovePending] = useState(false)
   const [now, setNow] = useState(Date.now())
 
-  const [speedId, setSpeedId] = useState<SpeedId>('5+3')
+  const [speedId, setSpeedId] = useState<SpeedId>('10+0')
   const [rated, setRated] = useState(false)
   const [colorChoice, setColorChoice] = useState<'random' | 'white' | 'black'>('random')
   const [friendName, setFriendName] = useState('')
@@ -900,6 +904,7 @@ export default function Online() {
                       </button>
                     ))}
                   </div>
+                  <small className="muted">Lichess quick-pair seeks support rapid and classical controls (10 minutes or more).</small>
                 </div>
 
                 <div className="two-col">

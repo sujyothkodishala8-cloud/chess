@@ -266,7 +266,9 @@ export async function lichessJson<T>(path: string, init?: RequestInit): Promise<
     const detail = await readError(response)
     throw new Error(`${response.status} ${detail}`)
   }
-  return (await response.json()) as T
+  if (response.status === 204) return undefined as T
+  const text = await response.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 export async function lichessPost<T = unknown>(path: string, form?: Record<string, string | number | boolean>): Promise<T> {
@@ -504,18 +506,59 @@ export async function getExplorer(fen: string): Promise<ExplorerData> {
 
 /* --------------------------- board API actions --------------------------- */
 
-export function seekGame(options: { rated: boolean; minutes: number; increment: number; color: 'random' | 'white' | 'black' }) {
-  return lichessPost('/api/board/seek', {
-    rated: options.rated,
-    time: options.minutes,
-    increment: options.increment,
+/**
+ * Creates a real-time seek. Lichess keeps this request open (an NDJSON keep-alive stream)
+ * while the seek waits for an opponent, so we resolve as soon as the server accepts it and
+ * drain the stream in the background. `cancelSeek()` ends it.
+ */
+export async function seekGame(options: { rated: boolean; minutes: number; increment: number; color: 'random' | 'white' | 'black' }): Promise<void> {
+  const headers: Record<string, string> = {
+    Accept: 'application/x-ndjson',
+    'Content-Type': 'application/x-www-form-urlencoded',
+  }
+  if (STATIC_DEMO) {
+    const token = readToken()
+    if (!token) throw authRequiredError()
+    headers.Authorization = `Bearer ${token}`
+  }
+  const body = new URLSearchParams({
+    rated: String(options.rated),
+    time: String(options.minutes),
+    increment: String(options.increment),
     color: options.color,
     variant: 'standard',
-  })
+  }).toString()
+  const response = await fetch(`${API}/api/board/seek`, { method: 'POST', headers, body })
+  if (!response.ok) {
+    if (STATIC_DEMO && response.status === 401) {
+      clearToken()
+      notifyAuthChanged()
+      throw authRequiredError()
+    }
+    const detail = await readError(response)
+    // The Lichess Board API only accepts rapid and slower time controls (>= 8 estimated minutes).
+    if (/invalid time control/i.test(detail)) {
+      throw new Error('Lichess only allows rapid and slower time controls (10 minutes or more) for quick-pair seeks. Pick 10+0 or slower.')
+    }
+    throw new Error(`${response.status} ${detail}`)
+  }
+  if (response.body) {
+    const reader = response.body.getReader()
+    void (async () => {
+      try {
+        while (!(await reader.read()).done) {
+          // keep-alive lines until the seek is accepted or cancelled
+        }
+      } catch {
+        // the seek ended
+      }
+    })()
+  }
 }
 
 export function cancelSeek() {
-  return lichessPost('/api/board/seek/cancel')
+  // Lichess cancels an active seek with DELETE /api/board/seek (returns 204).
+  return lichessJson<void>('/api/board/seek', { method: 'DELETE' })
 }
 
 export function acceptChallenge(id: string) {
