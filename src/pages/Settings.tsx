@@ -234,7 +234,7 @@ export default function Settings() {
                 fen={PREVIEW_FEN}
                 orientation="white"
                 movableColor={null}
-                arrows={settings.engineArrows ? [{ from: 'c1', to: 'g5', color: '#2f9e5f' }] : []}
+                arrows={settings.engineArrows ? [{ from: 'c1', to: 'g5', color: '#2f8ce8' }] : []}
                 theme={settings.boardTheme}
                 showCoordinates={settings.showCoordinates}
                 showLegalMoves={settings.showLegalMoves}

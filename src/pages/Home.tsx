@@ -28,7 +28,7 @@ const FEATURES: { page: Page; icon: typeof Cpu; title: string; text: string; ton
     icon: Cpu,
     title: 'Play vs Computer',
     text: 'Seven strength levels, real clocks, hints and undo — powered by Stockfish in your browser.',
-    tone: 'green',
+    tone: 'navy',
   },
   {
     page: 'online',

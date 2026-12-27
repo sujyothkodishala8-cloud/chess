@@ -306,7 +306,7 @@ export default function Review() {
   if (settings.engineArrows && phase === 'done' && viewPly < totalMoves) {
     const best = bestMoves[viewPly]
     const parsed = best ? parseUci(best) : null
-    if (parsed) arrows.push({ from: parsed.from, to: parsed.to, color: '#2f9e5f' })
+    if (parsed) arrows.push({ from: parsed.from, to: parsed.to, color: '#2f8ce8' })
   }
 
   const lastMove = viewPly > 0 ? moveSquares[viewPly - 1] ?? null : null

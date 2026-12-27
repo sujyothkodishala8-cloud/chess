@@ -1,4 +1,4 @@
-export type BoardTheme = 'green' | 'brown' | 'blue' | 'purple' | 'slate'
+export type BoardTheme = 'navy' | 'green' | 'brown' | 'blue' | 'purple' | 'slate'
 
 export type Settings = {
   playerName: string
@@ -13,7 +13,7 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   playerName: 'Player',
-  boardTheme: 'green',
+  boardTheme: 'navy',
   showCoordinates: true,
   showLegalMoves: true,
   sound: true,
@@ -121,6 +121,7 @@ export function loadLastPgn(): string {
 }
 
 export const BOARD_THEMES: { id: BoardTheme; label: string; light: string; dark: string }[] = [
+  { id: 'navy', label: 'Midnight', light: '#f2f6fb', dark: '#31578c' },
   { id: 'green', label: 'Forest', light: '#eeeed2', dark: '#769656' },
   { id: 'brown', label: 'Walnut', light: '#f0d9b5', dark: '#b58863' },
   { id: 'blue', label: 'Ocean', light: '#dee3e6', dark: '#8ca2ad' },

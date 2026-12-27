@@ -343,7 +343,7 @@ export default function Play() {
     const best = lines[0]?.pv[0]
     const parsed = best ? parseUci(best) : null
     if (parsed) {
-      setHint({ from: parsed.from, to: parsed.to, color: '#2f9e5f' })
+      setHint({ from: parsed.from, to: parsed.to, color: '#2f8ce8' })
     } else {
       showToast('Engine is still thinking…')
     }
@@ -364,7 +364,7 @@ export default function Play() {
   if (hint) arrows.push(hint)
   else if (settings.engineArrows && lines[0]?.pv[0] && !outcome.over) {
     const parsed = parseUci(lines[0].pv[0])
-    if (parsed) arrows.push({ from: parsed.from, to: parsed.to, color: '#2f9e5f' })
+    if (parsed) arrows.push({ from: parsed.from, to: parsed.to, color: '#2f8ce8' })
   }
 
   const movableColor: Color | null | undefined = outcome.over

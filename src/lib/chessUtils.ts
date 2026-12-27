@@ -187,9 +187,9 @@ export function computeMaterial(game: Chess): MaterialInfo {
 export type Classification = 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
 
 export const CLASSIFICATION_META: Record<Classification, { label: string; symbol: string; color: string }> = {
-  best: { label: 'Best', symbol: '★', color: '#3f8f5f' },
-  excellent: { label: 'Excellent', symbol: '!!', color: '#4f9d8a' },
-  good: { label: 'Good', symbol: '✓', color: '#7a8f4f' },
+  best: { label: 'Best', symbol: '★', color: '#1f8f6a' },
+  excellent: { label: 'Excellent', symbol: '!!', color: '#2188a8' },
+  good: { label: 'Good', symbol: '✓', color: '#3676bd' },
   inaccuracy: { label: 'Inaccuracy', symbol: '?!', color: '#c99a2e' },
   mistake: { label: 'Mistake', symbol: '?', color: '#d97b2f' },
   blunder: { label: 'Blunder', symbol: '??', color: '#c9483f' },

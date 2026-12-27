@@ -273,7 +273,7 @@ export default function Analysis() {
   const arrows: BoardArrow[] = []
   if (settings.engineArrows && evalLine?.pv[0]) {
     const parsed = parseUci(evalLine.pv[0])
-    if (parsed) arrows.push({ from: parsed.from, to: parsed.to, color: '#2f9e5f' })
+    if (parsed) arrows.push({ from: parsed.from, to: parsed.to, color: '#2f8ce8' })
   }
 
   return (

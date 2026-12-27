@@ -84,7 +84,7 @@ export default function Board({
   arrows = [],
   selectedSquare,
   onSquareClick,
-  theme = 'green',
+  theme = 'navy',
   showCoordinates = true,
   showLegalMoves = true,
   animation = true,
@@ -251,11 +251,11 @@ export default function Board({
                 y1={geometry!.line.y1}
                 x2={geometry!.line.x2}
                 y2={geometry!.line.y2}
-                stroke={arrow.color ?? '#2f9e5f'}
+                stroke={arrow.color ?? '#2f8ce8'}
                 strokeWidth={0.16}
                 strokeLinecap="round"
               />
-              <polygon points={geometry!.head} fill={arrow.color ?? '#2f9e5f'} />
+              <polygon points={geometry!.head} fill={arrow.color ?? '#2f8ce8'} />
             </g>
           ))}
         </svg>
