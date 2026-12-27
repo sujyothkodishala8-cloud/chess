@@ -10,6 +10,31 @@
       content="Chess Lab — play Stockfish, play online on Lichess, solve daily puzzles, analyse positions and review your games."
     />
     <title>Chess Lab — Play, Learn, Improve</title>
+    <script>
+      // GitHub Pages caches index.html for up to 10 minutes. If a cached page points
+      // at asset files replaced by a newer deploy, reload once with a fresh URL.
+      ;(function () {
+        var KEY = 'chess-lab-stale-reload'
+        window.addEventListener(
+          'error',
+          function (event) {
+            var target = event.target
+            if (!target || (target.tagName !== 'SCRIPT' && target.tagName !== 'LINK')) return
+            if (!target.src && !target.href) return
+            try {
+              if (sessionStorage.getItem(KEY)) return
+              sessionStorage.setItem(KEY, '1')
+            } catch (e) {
+              return
+            }
+            var url = new URL(location.href)
+            url.searchParams.set('refresh', String(Date.now()))
+            location.replace(url.toString())
+          },
+          true,
+        )
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
