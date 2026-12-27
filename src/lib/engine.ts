@@ -36,7 +36,8 @@ type Job = {
   stopped: boolean
 }
 
-const WORKER_URL = '/stockfish/stockfish-19-lite-single.js'
+// BASE_URL respects the deployment sub-path (e.g. /chess/ on GitHub Pages).
+const WORKER_URL = `${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`
 
 function parseInfo(line: string, fen: string): EngineLine | null {
   if (!line.startsWith('info ') || !line.includes(' pv ')) return null

@@ -25,7 +25,7 @@ import {
   pvToSan,
 } from '../lib/chessUtils'
 import { playMoveSound, playSound } from '../lib/sounds'
-import { getExplorer, type ExplorerData } from '../lib/lichess'
+import { getExplorer, STATIC_DEMO, type ExplorerData } from '../lib/lichess'
 import { loadLastPgn } from '../lib/storage'
 
 export default function Analysis() {
@@ -228,6 +228,12 @@ export default function Analysis() {
   const [explorerError, setExplorerError] = useState('')
 
   useEffect(() => {
+    if (STATIC_DEMO) {
+      setExplorer(null)
+      setExplorerLoading(false)
+      setExplorerError('The opening explorer needs the local server with a Lichess token.')
+      return
+    }
     const cached = explorerCache.current.get(displayFen)
     if (cached) {
       setExplorer(cached)

@@ -97,22 +97,28 @@ export default defineConfig(({ mode }) => {
   // '' prefix loads every variable from .env.local (including non VITE_ ones, which stay server-side)
   const env = loadEnv(mode, process.cwd(), '')
   const token = env.LICHESS_TOKEN
+  // VITE_BASE lets GitHub Pages build the site under /<repo-name>/ while local dev stays at /.
+  const base = env.VITE_BASE || '/'
+  // The static GitHub Pages build has no server, so the proxy plugin is skipped and
+  // the browser uses Lichess' public puzzle API directly. Token-based features need the proxy.
+  const isStaticDemo = env.VITE_STATIC_DEMO === 'true'
 
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
-      lichessProxy(
-        {
-          '/lichess': 'https://lichess.org',
-          '/explorer': 'https://explorer.lichess.ovh',
-        },
-        token,
-      ),
+      ...(isStaticDemo
+        ? []
+        : [
+            lichessProxy(
+              {
+                '/lichess': 'https://lichess.org',
+                '/explorer': 'https://explorer.lichess.ovh',
+              },
+              token,
+            ),
+          ]),
     ],
-    server: {
-      // Keep the proxy optional for `vite preview` when the plugin above is not active.
-      proxy: {},
-    },
   }
 })

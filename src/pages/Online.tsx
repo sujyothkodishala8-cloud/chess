@@ -29,6 +29,7 @@ import {
   resignGame,
   seekGame,
   sendMove,
+  STATIC_DEMO,
   streamEvents,
   streamGame,
   type LichessAccount,
@@ -91,10 +92,14 @@ function statusResult(state: LichessGameState | null, myColor: 'white' | 'black'
 export default function Online() {
   const { settings, openReview, recordGame } = useApp()
   const [account, setAccount] = useState<LichessAccount | null>(null)
-  const [accountLoading, setAccountLoading] = useState(true)
+  const [accountLoading, setAccountLoading] = useState(!STATIC_DEMO)
   const [accountError, setAccountError] = useState('')
-  const [eventsStatus, setEventsStatus] = useState<'connecting' | 'open' | 'error'>('connecting')
-  const [eventsError, setEventsError] = useState('')
+  const [eventsStatus, setEventsStatus] = useState<'connecting' | 'open' | 'error'>(STATIC_DEMO ? 'error' : 'connecting')
+  const [eventsError, setEventsError] = useState(
+    STATIC_DEMO
+      ? 'Online play is disabled in this static GitHub Pages demo. Clone the repository and run it locally with a Lichess token to play real opponents.'
+      : '',
+  )
   const [challenges, setChallenges] = useState<LichessChallenge[]>([])
   const [activeGame, setActiveGame] = useState<ActiveGame | null>(null)
   const [gameState, setGameState] = useState<LichessGameState | null>(null)
@@ -139,6 +144,7 @@ export default function Online() {
 
   /* ------------------------------ account ------------------------------ */
   useEffect(() => {
+    if (STATIC_DEMO) return
     let alive = true
     setAccountLoading(true)
     getAccount()
@@ -161,6 +167,7 @@ export default function Online() {
 
   /* ------------------------------ event stream ------------------------------ */
   useEffect(() => {
+    if (STATIC_DEMO) return
     const controller = new AbortController()
     let alive = true
     setEventsStatus('connecting')
@@ -564,10 +571,16 @@ export default function Online() {
           <h1>Play Online</h1>
           <p>Play real opponents on Lichess — get matched with a seek or challenge a friend.</p>
         </div>
-        <div className={`connection-pill ${eventsStatus === 'open' ? 'good' : eventsStatus === 'error' ? 'bad' : ''}`}>
-          {eventsStatus === 'open' ? <Wifi size={15} /> : <WifiOff size={15} />}
+        <div className={`connection-pill ${!STATIC_DEMO && eventsStatus === 'open' ? 'good' : STATIC_DEMO || eventsStatus === 'error' ? 'bad' : ''}`}>
+          {!STATIC_DEMO && eventsStatus === 'open' ? <Wifi size={15} /> : <WifiOff size={15} />}
           <span>
-            {eventsStatus === 'open' ? 'Lichess connected' : eventsStatus === 'connecting' ? 'Connecting to Lichess…' : 'Lichess offline'}
+            {STATIC_DEMO
+              ? 'Online play needs the local server'
+              : eventsStatus === 'open'
+                ? 'Lichess connected'
+                : eventsStatus === 'connecting'
+                  ? 'Connecting to Lichess…'
+                  : 'Lichess offline'}
           </span>
         </div>
       </div>
@@ -671,11 +684,13 @@ export default function Online() {
               </div>
               <h2>Ready for an online game?</h2>
               <p>
-                {waitingForAccount
-                  ? 'Connecting to your Lichess account…'
-                  : seekStatus === 'seeking'
-                    ? 'Searching for an opponent… your game will open automatically when someone accepts.'
-                    : 'Choose a time control, then find an opponent or challenge a friend. Your Lichess games appear on this board.'}
+                {STATIC_DEMO
+                  ? 'Online play is turned off in this hosted demo. Run Chess Lab locally with a Lichess token to play real opponents — Stockfish, puzzles, analysis and game review all work right here.'
+                  : waitingForAccount
+                    ? 'Connecting to your Lichess account…'
+                    : seekStatus === 'seeking'
+                      ? 'Searching for an opponent… your game will open automatically when someone accepts.'
+                      : 'Choose a time control, then find an opponent or challenge a friend. Your Lichess games appear on this board.'}
               </p>
               {seekStatus === 'seeking' && (
                 <button type="button" className="btn" onClick={() => void handleCancelSeek()} disabled={busyAction === 'cancel-seek'}>
@@ -715,9 +730,15 @@ export default function Online() {
               </div>
             </div>
             <div className="panel-body stack">
-              {accountLoading && !account && <div className="muted small">Loading your Lichess profile…</div>}
-              {accountError && !account && <div className="form-error">{accountError}</div>}
-              {account && (
+              {STATIC_DEMO && (
+                <div className="muted small">
+                  Online play and Lichess account sync are disabled in this static GitHub Pages demo. Run the project
+                  locally with your Lichess token to enable them.
+                </div>
+              )}
+              {!STATIC_DEMO && accountLoading && !account && <div className="muted small">Loading your Lichess profile…</div>}
+              {!STATIC_DEMO && accountError && !account && <div className="form-error">{accountError}</div>}
+              {!STATIC_DEMO && account && (
                 <>
                   <div className="lichess-user">
                     <div className="player-avatar">
@@ -891,8 +912,13 @@ export default function Online() {
                 )}
 
                 {seekError && <div className="form-error">{seekError}</div>}
-                {eventsStatus !== 'open' && !seekError && (
-                  <small className="muted">Waiting for the Lichess connection before you can seek or challenge.</small>
+                {STATIC_DEMO ? (
+                  <small className="muted">Matchmaking is disabled in the static GitHub Pages demo.</small>
+                ) : (
+                  eventsStatus !== 'open' &&
+                  !seekError && (
+                    <small className="muted">Waiting for the Lichess connection before you can seek or challenge.</small>
+                  )
                 )}
               </div>
             </div>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Database, ExternalLink, Palette, RotateCcw, Settings as SettingsIcon, User, Volume2 } from 'lucide-react'
 import Board from '../components/Board'
 import { useApp } from '../AppContext'
-import { getAccount, type LichessAccount } from '../lib/lichess'
+import { getAccount, STATIC_DEMO, type LichessAccount } from '../lib/lichess'
 import { BOARD_THEMES, type Settings as SettingsType } from '../lib/storage'
 
 const PREVIEW_FEN = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 7'
@@ -36,6 +36,7 @@ export default function Settings() {
   const [accountError, setAccountError] = useState(false)
 
   useEffect(() => {
+    if (STATIC_DEMO) return
     let alive = true
     getAccount()
       .then((data) => {
@@ -193,7 +194,11 @@ export default function Settings() {
             <div className="panel-body stack">
               <div className="connection-box">
                 <strong>Lichess</strong>
-                {account ? (
+                {STATIC_DEMO ? (
+                  <span className="muted">
+                    Disabled in the static GitHub Pages demo. Run locally with a Lichess token to connect your account.
+                  </span>
+                ) : account ? (
                   <span>
                     Connected as <b>{account.username}</b>{' '}
                     <a href={account.url ?? `https://lichess.org/@/${account.username}`} target="_blank" rel="noreferrer">

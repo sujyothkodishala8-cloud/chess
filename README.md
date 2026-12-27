@@ -2,15 +2,26 @@
 
 A full-featured chess website built with React, TypeScript and Vite. Play Stockfish in your browser, play real opponents on Lichess, solve daily tactics, analyse positions and review your games - all in one place.
 
+## Live demo
+
+**https://sujyothkodishala8-cloud.github.io/chess/**
+
+The GitHub Pages build is a static demo:
+
+- Works on GitHub Pages: Play vs Computer (Stockfish), Pass & Play, Daily Puzzles (public Lichess API), engine analysis, Game Review and Settings.
+- Needs the local server: Online play, Lichess account sync and the opening explorer. These features use a server-side proxy to keep your Lichess token out of the browser, so run the app locally to use them.
+
+Every push to `main` is built and deployed by the workflow in `.github/workflows/deploy.yml`.
+
 ![React](https://img.shields.io/badge/React-19-61dafb) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6) ![Vite](https://img.shields.io/badge/Vite-8-646cff)
 
 ## Features
 
 - **Play vs Computer** - Stockfish 19 running in a Web Worker, 7 strength levels, time controls with increment, hints, undo, draw/resign, evaluation bar, captured pieces and PGN export.
 - **Pass & Play** - two players share one board with clocks and the same game tools.
-- **Play Online** - Lichess Board API integration with quick-pair seeks, friend challenges, incoming challenge accept/decline, live game stream, clocks, resign/draw/abort and game review.
+- **Play Online** - Lichess Board API integration with quick-pair seeks, friend challenges, incoming challenge accept/decline, live game stream, clocks, resign/draw/abort and game review. Needs the local server with a Lichess token.
 - **Daily Puzzles** - Lichess daily and random puzzles with automatic opponent replies, wrong-move retry, hints, solution reveal and streak stats.
-- **Analysis Board** - MultiPV engine lines (top 3), clickable principal variations, evaluation bar, opening explorer (Lichess masters/lichess database), PGN/FEN import and keyboard navigation.
+- **Analysis Board** - MultiPV engine lines (top 3), clickable principal variations, evaluation bar, opening explorer (Lichess database, needs the local server with a Lichess token), PGN/FEN import and keyboard navigation.
 - **Game Review** - grades every move from Best to Blunder, computes accuracy for both players using win-probability and centipawn loss, and shows the best move for each position.
 - **Customisation** - 5 board themes, coordinates, legal move hints, engine arrows, animations, sounds, confirm-before-resign and a local profile name.
 

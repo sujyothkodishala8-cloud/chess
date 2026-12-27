@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import Board from '../components/Board'
 import { useApp, type Page } from '../AppContext'
-import { getAccount, type LichessAccount } from '../lib/lichess'
+import { getAccount, STATIC_DEMO, type LichessAccount } from '../lib/lichess'
 import { loadLastPgn } from '../lib/storage'
 
 const HERO_FEN = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'
@@ -73,6 +73,7 @@ export default function Home() {
   const [accountError, setAccountError] = useState(false)
 
   useEffect(() => {
+    if (STATIC_DEMO) return
     let alive = true
     getAccount()
       .then((data) => {
@@ -234,7 +235,17 @@ export default function Home() {
             )}
           </div>
           <div className="panel-body stack">
-            {account ? (
+            {STATIC_DEMO ? (
+              <>
+                <div className="muted small">
+                  This hosted demo runs entirely in your browser. Online play and your Lichess profile are available when
+                  you run Chess Lab locally with a Lichess token.
+                </div>
+                <button type="button" className="btn primary full" onClick={() => navigate('puzzles')}>
+                  <Puzzle size={16} /> Try today’s puzzles
+                </button>
+              </>
+            ) : account ? (
               <>
                 <div className="lichess-user">
                   <div className="player-avatar">

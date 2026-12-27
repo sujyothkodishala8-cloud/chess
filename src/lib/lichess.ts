@@ -1,5 +1,16 @@
-const API = '/lichess'
+/**
+ * Static demo mode is used for the GitHub Pages build. There is no server-side
+ * proxy there, so public puzzle endpoints are called directly on lichess.org
+ * while token-based features (online play, account, opening explorer) are
+ * disabled and explained in the UI. The token is never shipped to the browser.
+ */
+export const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true'
+
+const API = STATIC_DEMO ? 'https://lichess.org' : '/lichess'
 const EXPLORER = '/explorer'
+
+const STATIC_DISABLED_MESSAGE =
+  'This feature needs the local server with a Lichess token. Run the project locally to play online and use your Lichess account.'
 
 async function readError(response: Response): Promise<string> {
   try {
@@ -16,6 +27,9 @@ async function readError(response: Response): Promise<string> {
 }
 
 export async function lichessJson<T>(path: string, init?: RequestInit): Promise<T> {
+  if (STATIC_DEMO && !path.startsWith('/api/puzzle/')) {
+    throw new Error(STATIC_DISABLED_MESSAGE)
+  }
   const response = await fetch(`${API}${path}`, {
     ...init,
     headers: {
@@ -48,6 +62,7 @@ export async function streamNdjson<T>(
   signal: AbortSignal,
   onOpen?: () => void,
 ): Promise<void> {
+  if (STATIC_DEMO) throw new Error(STATIC_DISABLED_MESSAGE)
   const response = await fetch(`${API}${path}`, {
     headers: { Accept: 'application/x-ndjson' },
     signal,
@@ -217,6 +232,7 @@ export function getNextPuzzle(angle?: string) {
 }
 
 export async function getExplorer(fen: string): Promise<ExplorerData> {
+  if (STATIC_DEMO) throw new Error(STATIC_DISABLED_MESSAGE)
   const params = new URLSearchParams({
     variant: 'standard',
     fen,
