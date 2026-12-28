@@ -14,6 +14,20 @@ Everything works on the hosted site - no server or build secrets required:
 
 Every push to `main` is built and deployed by the workflow in `.github/workflows/deploy.yml`.
 
+## Android app
+
+The same app is also packaged as a native Android app with [Capacitor](https://capacitorjs.com/) (in `android/`). The web assets are bundled inside the APK, so everything except online play works offline; and online play is done directly from the phone (no server).
+
+**Download and install:** open this link on your Android phone:
+
+**https://github.com/sujyothkodishala8-cloud/chess/releases/download/android-latest/chess-lab-android.apk**
+
+(Or open the [latest Android release](https://github.com/sujyothkodishala8-cloud/chess/releases/tag/android-latest) and download `chess-lab-android.apk`.) You may need to allow "Install unknown apps" for your browser or file manager. The APK is debug-signed, intended for personal sideloading.
+
+- **Logging in on Android:** press **Log in with Lichess**. This opens lichess.org in Chrome Custom Tabs (the phone's browser); after you approve, Lichess redirects back to the app through the `io.github.sujyothkodishala8.chesslab://oauth` deep link and you return to Online logged in. The token is stored only on the device and can be revoked with **Log out of Lichess**.
+- **Build it yourself:** `npm run build:android` builds the web bundle with `.env.android` (static mode, base `/`), syncs it into the Android project and expects the Android SDK (`ANDROID_HOME`) and JDK 21. Then run `cd android && ./gradlew assembleDebug`; the APK is `android/app/build/outputs/apk/debug/app-debug.apk`. `npm run android` opens the project in Android Studio.
+- **CI:** every push that touches the app builds a fresh APK in `.github/workflows/android.yml` and uploads it to the `android-latest` GitHub Release (stable download link above).
+
 ![React](https://img.shields.io/badge/React-19-61dafb) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6) ![Vite](https://img.shields.io/badge/Vite-8-646cff)
 
 ## Features
@@ -31,7 +45,8 @@ Every push to `main` is built and deployed by the workflow in `.github/workflows
 - React 19 + TypeScript + Vite
 - [chess.js](https://github.com/jhlywa/chess.js) for move generation and validation
 - Stockfish 19 Lite (single-threaded WASM build) bundled locally, no external engine server
-- Lichess API (account, puzzles, Board API, opening explorer) through a server-side proxy
+- Lichess API (account, puzzles, Board API, opening explorer) - through a server-side proxy in local dev, directly with OAuth2 PKCE on the static/Android builds
+- Capacitor 9 for the Android app (`android/`)
 - lucide-react icons
 
 ## Getting started

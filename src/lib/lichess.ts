@@ -1,13 +1,18 @@
+import { Capacitor } from '@capacitor/core'
+
 /**
  * Two ways of talking to Lichess:
  *
  * - Local dev (`STATIC_DEMO === false`): requests go through the Node proxy in
  *   vite.config.ts, which injects the server-side LICHESS_TOKEN from .env.local.
- * - GitHub Pages (`STATIC_DEMO === true`): there is no server, so the browser
- *   calls lichess.org directly. Public data (puzzles, opening explorer) needs no
- *   auth. Online play and the account use "Login with Lichess" (OAuth2 PKCE,
- *   unregistered public client): the user's own token is kept in localStorage
- *   on their device and never touches the repository or the build.
+ * - Static builds (`STATIC_DEMO === true`: GitHub Pages and the Android app):
+ *   there is no server, so the browser calls lichess.org directly. Public data
+ *   (puzzles, opening explorer) needs no auth. Online play and the account use
+ *   "Login with Lichess" (OAuth2 PKCE, unregistered public client): the user's
+ *   own token is kept in localStorage on their device and never touches the
+ *   repository or the build. On Android the login opens in a Custom Tab and
+ *   returns through the app's `io.github.sujyothkodishala8.chesslab://oauth`
+ *   deep link.
  */
 export const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true'
 
@@ -18,6 +23,8 @@ const EXPLORER = STATIC_DEMO ? 'https://explorer.lichess.ovh' : '/explorer'
 
 const OAUTH_CLIENT_ID = 'chess-lab.sujyothkodishala8-cloud.github.io'
 const OAUTH_SCOPES = 'board:play challenge:read challenge:write'
+/** Deep link the Android app registers for the OAuth redirect (reverse-domain custom scheme). */
+const NATIVE_REDIRECT_URI = 'io.github.sujyothkodishala8.chesslab://oauth'
 const TOKEN_KEY = 'chesslab.lichess.oauth.v1'
 const PKCE_KEY = 'chesslab.lichess.pkce.v1'
 const RETURN_KEY = 'chesslab.lichess.return.v1'
@@ -80,8 +87,44 @@ export function subscribeLichessAuth(listener: () => void): () => void {
   }
 }
 
+/** True when running inside the Android (Capacitor) app shell. */
+export function isNativeApp(): boolean {
+  return Capacitor.isNativePlatform()
+}
+
 export function lichessRedirectUri(): string {
+  if (isNativeApp()) return NATIVE_REDIRECT_URI
   return `${window.location.origin}${window.location.pathname}`
+}
+
+function pkceStore(): Storage {
+  // On Android the login happens in a Custom Tab; the WebView (and its sessionStorage) can be
+  // recreated while the browser is in front, so the PKCE verifier must live in localStorage there.
+  return isNativeApp() ? localStorage : sessionStorage
+}
+
+function readSavedPkce(): { verifier?: string; state?: string } | null {
+  try {
+    const raw = pkceStore().getItem(PKCE_KEY)
+    return raw ? (JSON.parse(raw) as { verifier?: string; state?: string }) : null
+  } catch {
+    return null
+  }
+}
+
+function clearSavedPkce() {
+  try {
+    pkceStore().removeItem(PKCE_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+let lastLoginError = ''
+
+/** Error from the most recent OAuth callback, if it failed. */
+export function getLastLichessLoginError(): string {
+  return lastLoginError
 }
 
 function base64Url(bytes: Uint8Array): string {
@@ -96,17 +139,26 @@ function randomString(byteLength: number): string {
   return base64Url(bytes)
 }
 
-/** Sends the user to lichess.org to authorise this site (Authorization Code + PKCE). */
+/**
+ * Starts the login: on the web this navigates to lichess.org; in the Android app it opens
+ * lichess.org in the system browser (Custom Tab) and comes back through the app deep link.
+ */
 export async function beginLichessLogin(returnPage = 'online'): Promise<void> {
   const verifier = randomString(48)
   const state = randomString(24)
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
   const challenge = base64Url(new Uint8Array(digest))
   try {
-    sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state }))
+    pkceStore().setItem(PKCE_KEY, JSON.stringify({ verifier, state }))
+  } catch {
+    lastLoginError = 'This device could not store the login session. Please allow app storage and try again.'
+    notifyAuthChanged()
+    return
+  }
+  try {
     localStorage.setItem(RETURN_KEY, returnPage)
   } catch {
-    // ignore storage failures; the login will report an error when returning
+    // the return page is only a convenience; the default is Online
   }
   const params = new URLSearchParams({
     response_type: 'code',
@@ -117,41 +169,40 @@ export async function beginLichessLogin(returnPage = 'online'): Promise<void> {
     code_challenge_method: 'S256',
     state,
   })
-  window.location.assign(`https://lichess.org/oauth?${params.toString()}`)
-}
-
-let lastLoginError = ''
-
-/** Error from the most recent OAuth callback, if it failed. */
-export function getLastLichessLoginError(): string {
-  return lastLoginError
+  const url = `https://lichess.org/oauth?${params.toString()}`
+  if (isNativeApp()) {
+    try {
+      const { Browser } = await import('@capacitor/browser')
+      await Browser.open({ url })
+    } catch {
+      window.open(url, '_system')
+    }
+    return
+  }
+  window.location.assign(url)
 }
 
 /**
- * Handles the redirect back from lichess.org (`?code=...&state=...`), exchanges the
- * code for an access token, stores it in this browser and returns to the page the
- * user came from. Safe to call on every app start: it does nothing without callback params.
+ * Shared OAuth callback handling: exchanges the one-time code for an access token, stores
+ * it in this device and returns to the page the user came from (Online when login failed,
+ * so the error is visible).
  */
-export async function completeLichessLogin(): Promise<'none' | 'success' | 'error'> {
-  if (!STATIC_DEMO) return 'none'
-  const url = new URL(window.location.href)
-  const code = url.searchParams.get('code')
-  const error = url.searchParams.get('error')
-  if (!code && !error) return 'none'
+async function finishLichessLogin(callbackUrl: URL, fromWindow: boolean): Promise<'success' | 'error'> {
+  const code = callbackUrl.searchParams.get('code')
+  const error = callbackUrl.searchParams.get('error')
 
   let message = ''
   let outcome: 'success' | 'error' = 'error'
   if (error) {
-    message = url.searchParams.get('error_description') || 'Lichess login was cancelled.'
+    message = callbackUrl.searchParams.get('error_description') || 'Lichess login was cancelled.'
   } else if (!code) {
     message = 'Lichess did not return an authorization code.'
   } else {
     try {
-      const savedRaw = sessionStorage.getItem(PKCE_KEY)
-      const saved = savedRaw ? (JSON.parse(savedRaw) as { verifier?: string; state?: string }) : null
+      const saved = readSavedPkce()
       if (!saved?.verifier) {
         message = 'The login session expired. Please press “Log in with Lichess” again.'
-      } else if (saved.state !== url.searchParams.get('state')) {
+      } else if (saved.state !== callbackUrl.searchParams.get('state')) {
         message = 'The login response did not match this browser session. Please try again.'
       } else {
         const response = await fetch(`${API}/api/token`, {
@@ -183,11 +234,7 @@ export async function completeLichessLogin(): Promise<'none' | 'success' | 'erro
   }
 
   lastLoginError = message
-  try {
-    sessionStorage.removeItem(PKCE_KEY)
-  } catch {
-    // ignore
-  }
+  clearSavedPkce()
 
   let returnPage = 'online'
   try {
@@ -196,10 +243,14 @@ export async function completeLichessLogin(): Promise<'none' | 'success' | 'erro
   } catch {
     // ignore
   }
+  // Failures always land on Online, where the login error banner is shown.
+  if (outcome === 'error') returnPage = 'online'
 
-  // Strip the OAuth parameters so a refresh doesn't replay the (one-time) code.
-  url.search = ''
-  window.history.replaceState(null, '', `${url.pathname}${url.hash}`)
+  if (fromWindow) {
+    // Strip the OAuth parameters so a refresh doesn't replay the (one-time) code.
+    callbackUrl.search = ''
+    window.history.replaceState(null, '', `${callbackUrl.pathname}${callbackUrl.hash}`)
+  }
   notifyAuthChanged()
 
   const targetHash = `#/${returnPage}`
@@ -209,6 +260,63 @@ export async function completeLichessLogin(): Promise<'none' | 'success' | 'erro
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   }
   return outcome
+}
+
+/**
+ * Handles the redirect back from lichess.org (`?code=...&state=...`), exchanges the
+ * code for an access token, stores it in this browser and returns to the page the
+ * user came from. Safe to call on every app start: it does nothing without callback params.
+ */
+export async function completeLichessLogin(): Promise<'none' | 'success' | 'error'> {
+  if (!STATIC_DEMO || isNativeApp()) return 'none'
+  const url = new URL(window.location.href)
+  if (!url.searchParams.get('code') && !url.searchParams.get('error')) return 'none'
+  return finishLichessLogin(url, true)
+}
+
+/**
+ * Android OAuth callback: lichess.org redirects to the app's deep link
+ * (`io.github.sujyothkodishala8.chesslab://oauth?code=...&state=...`).
+ */
+let lastNativeCallbackUrl = ''
+
+export async function handleNativeLichessCallback(rawUrl: string): Promise<'none' | 'success' | 'error'> {
+  if (!STATIC_DEMO || !rawUrl.startsWith(NATIVE_REDIRECT_URI)) return 'none'
+  // A cold start delivers the same URL through both `appUrlOpen` and `getLaunchUrl`;
+  // handle it once so the second pass can't overwrite the result of the first.
+  if (rawUrl === lastNativeCallbackUrl) return 'none'
+  lastNativeCallbackUrl = rawUrl
+  let url: URL
+  try {
+    url = new URL(rawUrl)
+  } catch {
+    return 'none'
+  }
+  if (!url.searchParams.get('code') && !url.searchParams.get('error')) return 'none'
+  // The Custom Tab has done its job; close it if it is still in front.
+  try {
+    const { Browser } = await import('@capacitor/browser')
+    await Browser.close()
+  } catch {
+    // ignore
+  }
+  return finishLichessLogin(url, false)
+}
+
+/** Wires up the Android deep-link listener for the Lichess login redirect. No-op on the web. */
+export async function initNativeLichessAuth(): Promise<void> {
+  if (!STATIC_DEMO || !isNativeApp()) return
+  try {
+    const { App } = await import('@capacitor/app')
+    await App.addListener('appUrlOpen', ({ url }) => {
+      void handleNativeLichessCallback(url)
+    })
+    // Cold start: the app may have been launched by the redirect itself.
+    const launch = await App.getLaunchUrl()
+    if (launch?.url) await handleNativeLichessCallback(launch.url)
+  } catch {
+    // plugin unavailable (plain browser): nothing to wire up
+  }
 }
 
 /** Revokes the browser's Lichess token and forgets it. */

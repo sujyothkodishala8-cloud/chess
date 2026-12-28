@@ -34,8 +34,8 @@ jobs:
         env:
           # Served from https://<user>.github.io/<repo>/ - assets must use the repo sub-path.
           VITE_BASE: /${{ github.event.repository.name }}/
-          # No server on GitHub Pages: puzzles use the public Lichess API directly,
-          # while token-based features are disabled in the UI.
+          # No server on GitHub Pages: the browser calls the public Lichess APIs directly
+          # and online play uses "Log in with Lichess" (OAuth2 PKCE, token kept in the browser).
           VITE_STATIC_DEMO: 'true'
         run: npm run build
 
